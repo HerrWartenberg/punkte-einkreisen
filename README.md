@@ -1,0 +1,29 @@
+# Punkte einkreisen
+
+Das Spiel vom Karopapier im Browser: Setzt abwechselnd Punkte auf die Kreuzungen. Wer gegnerische Punkte mit einer geschlossenen Kette einkreist, fängt sie.
+
+**Spielen:** https://herrwartenberg.github.io/punkte-einkreisen/
+
+## Modi
+- **Computer:** Du gegen den Computer in vier Stufen: Schwach, Mittel, Schwer und Boss-Level. Der Computer spielt Rot, du wählst Schwarz, Lila oder Blau.
+- **Mehrspieler:** 2 bis 4 Spieler an einem Gerät, jeder wählt seine Farbe.
+- **Live:** Eröffne ein Spiel und schicke den Link an bis zu drei Mitspieler. Jeder spielt an seinem eigenen Gerät. Die Verbindung läuft direkt zwischen den Browsern (WebRTC über [PeerJS](https://peerjs.com/)). Zum Vermitteln wird der öffentliche PeerJS-Server genutzt.
+
+## Regeln
+1. Ihr setzt abwechselnd einen Punkt auf eine Kreuzung.
+2. Eigene Punkte verbinden sich waagerecht, senkrecht und schräg mit ihren Nachbarn.
+3. Schließt deine Kette gegnerische Punkte ein, sind sie gefangen. Jeder gefangene Punkt zählt 1.
+4. Eine leere Umkreisung bleibt leer. Wer später hineinsetzt, ist sofort gefangen.
+5. Gefangen bleibt gefangen. Gefangene Punkte zählen nicht mehr für Ketten.
+6. In eingekreiste Flächen darf niemand mehr setzen. Der Spielfeldrand zählt nicht als Mauer.
+7. Kreist ein Zug mehrere ein, fängt zuerst, wer gerade gezogen hat.
+8. Das Spiel endet, wenn das Feld voll ist oder ihr es beendet.
+
+Es gibt kein Rückgängig.
+
+## Technik
+Eine einzige HTML-Datei ohne Build-Schritt. Der Computer rechnet in einem Web Worker. Tests mit Node:
+
+```
+node tests/engine.test.js
+```
