@@ -563,7 +563,7 @@ function ENGINE(){
   }
 
   /* ===================== Boss: Einkreis-Abstand je Gruppe (Max-Flow) und 3-Zug-Suche ===================== */
-  const INF=1000,BK=4,W4=4,W5=0;
+  const INF=1000,BK=4,W4=4,W5=0,IW=.3,IR=5,TW=3,NB=30,TB=0;
   /* Wie viele Punkte braucht att mindestens, um die Gruppe cells einzuschließen? Liefert d (bis K+1) und die entscheidenden Felder. */
   function enclosure(s,att,cells,K,blockCell){
     const W=s.W,H=s.H;let x0=W,y0=H,x1=0,y1=0;
@@ -634,13 +634,42 @@ function ENGINE(){
     }
     return v;
   }
+  /* Gebiet: freie Felder, die näher an eigenen als an gegnerischen Punkten liegen (Wege laufen nicht durch gegnerische Punkte) */
+  function distFrom(s,p,o,lim){
+    const W=s.W,N=s.N,d=new Int16Array(N).fill(999),q=new Int32Array(N);let h=0,t=0;
+    for(let i=0;i<N;i++)if(s.pt[i]===p&&!s.dead[i]){d[i]=0;q[t++]=i;}
+    while(h<t){const c=q[h++],x=c%W,nd=d[c]+1;if(nd>lim)continue;
+      const nb=[x>0?c-1:-1,x<W-1?c+1:-1,c-W,c+W];
+      for(const j of nb){if(j<0||j>=N||d[j]<=nd)continue;if(s.pt[j]!==-1||s.terr[j]!==-1)continue;d[j]=nd;q[t++]=j;}}
+    return d;
+  }
+  function influence(s,side){
+    const a=distFrom(s,side,1-side,IR),b=distFrom(s,1-side,side,IR);let v=0;
+    for(let i=0;i<s.N;i++){if(s.pt[i]!==-1||s.terr[i]!==-1)continue;if(a[i]<b[i])v++;else if(b[i]<a[i])v--;}
+    return v;
+  }
+  /* Spitzen von Linien: Feld direkt vor (und zwei vor) dem Ende einer Linie aus mindestens 2 Punkten */
+  function tipCells(s,o,weight,map){
+    const W=s.W,H=s.H,D=[[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
+    for(let i=0;i<s.N;i++){if(s.pt[i]!==o||s.dead[i])continue;const x=i%W,y=(i/W)|0;
+      for(const[dx,dy]of D){
+        const bx=x-dx,by=y-dy;if(bx<0||by<0||bx>=W||by>=H)continue;const b=by*W+bx;if(s.pt[b]!==o||s.dead[b])continue;
+        const tx=x+dx,ty=y+dy;if(tx<0||ty<0||tx>=W||ty>=H)continue;const t=ty*W+tx;if(s.pt[t]===o)continue;
+        let len=2,cx=bx-dx,cy=by-dy;while(len<6&&cx>=0&&cy>=0&&cx<W&&cy<H&&s.pt[cy*W+cx]===o&&!s.dead[cy*W+cx]){len++;cx-=dx;cy-=dy;}
+        let edge=0,ex=tx,ey=ty;while(ex>=0&&ey>=0&&ex<W&&ey<H&&edge<8){edge++;ex+=dx;ey+=dy;}
+        if(len<4||edge>len+4)continue;
+        const w=weight*len;
+        if(legal(s,t))map.set(t,(map.get(t)||0)+w);
+        const t2x=tx+dx,t2y=ty+dy;if(t2x>=0&&t2y>=0&&t2x<W&&t2y<H){const t2=t2y*W+t2x;if(legal(s,t2)&&legal(s,t))map.set(t2,(map.get(t2)||0)+w*.5);}
+      }}
+  }
   function leafEval(s,side,path,ctx){
     const W=s.W,H=s.H,mask=new Uint8Array(s.N),RAD=6;
     for(const m of path){const mx=m%W,my=(m/W)|0;for(let y=Math.max(0,my-RAD);y<=Math.min(H-1,my+RAD);y++)for(let x=Math.max(0,mx-RAD);x<=Math.min(W-1,mx+RAD);x++)mask[y*W+x]=1;}
     const list=[];
     for(const g of ctx.root){let ok=true;for(const c of g.cells){if(mask[c]||s.dead[c]){ok=false;break;}}if(ok)list.push(g);}
     for(const att of [0,1])for(const cells of groupsOf(s,att,mask))list.push(analyzeGroup(s,att,cells));
-    return aggregate(list,side,side,s.score[side]-s.score[1-side]);
+    return aggregate(list,side,side,s.score[side]-s.score[1-side])+IW*influence(s,side);
   }
   function nodeCands(s,side,path,ctx,limit){
     const set=new Set();for(const c of ctx.crit.keys())if(legal(s,c))set.add(c);
@@ -661,12 +690,14 @@ function ENGINE(){
     const root=[];for(const att of [p,o])for(const cells of groupsOf(s,att,null))root.push(analyzeGroup(s,att,cells));
     const crit=new Map();
     for(const g of root){if(g.d>BK)continue;const w=g.size*(g.d===1?40:g.d===2?15:g.d===3?6:2)*(g.att===o?1.1:1);for(const c of g.cut)crit.set(c,(crit.get(c)||0)+w);}
+    const tips=new Map();tipCells(s,o,TW,tips);tips.forEach((w,c)=>crit.set(c,(crit.get(c)||0)+w));
     let myDanger=0,myCap=0;for(const g of root){if(g.d===1){if(g.att===o)myDanger=Math.max(myDanger,g.size);else myCap=Math.max(myCap,g.size);}}
     let nowGain=0;for(const m of scored)if(m.gain>nowGain)nowGain=m.gain;
     const F=forcing(s,p,o,1,t0+500);if(F&&F.gain>Math.max(myDanger,myCap,nowGain))return F.m;
     const ctx={root,crit,deadline:t0+2400,hard:t0+3200};
     const base=new Map();for(const m of scored.slice(0,10))base.set(m.c,m.v);
     for(const c of crit.keys())if(legal(s,c)&&!base.has(c))base.set(c,0);
+    tips.forEach((w,c)=>{if(legal(s,c)&&!base.has(c))base.set(c,0);});
     const order=[...base.entries()].map(([c,v])=>({c,k:(crit.get(c)||0)+v,now:gainIf(s,c,p)})).sort((a,b)=>b.now-a.now||b.k-a.k).slice(0,16);
     let best=order[0].c;
     for(const D of [3,5]){
@@ -675,7 +706,7 @@ function ENGINE(){
       for(const m of order){
         if(clock()>ctx.deadline&&bm>=0)break;
         const A=clone(s);place(A,m.c,p);
-        const v=-negamax(A,o,D-1,-Infinity,bv===-Infinity?Infinity:-bv,[m.c],ctx)+m.k*.01+m.now*30;
+        const v=-negamax(A,o,D-1,-Infinity,bv===-Infinity?Infinity:-bv,[m.c],ctx)+m.k*.01+m.now*NB+(tips.get(m.c)||0)*TB;
         if(v>bv){bv=v;bm=m.c;}
       }
       if(bm>=0)best=bm;
@@ -695,9 +726,11 @@ const COLORS={
   black:{label:'Schwarz',hex:'#1C1C1E',shape:'circle'},
   purple:{label:'Lila',hex:'#8E44AD',shape:'diamond'},
   blue:{label:'Blau',hex:'#0A64B4',shape:'square'},
-  red:{label:'Rot',hex:'#D32F2F',shape:'triangle'}
+  red:{label:'Rot',hex:'#D32F2F',shape:'triangle'},
+  green:{label:'Grün',hex:'#2E7D32',shape:'star'},
+  orange:{label:'Orange',hex:'#E06A00',shape:'hexagon'}
 };
-const COLOR_KEYS=['black','purple','blue','red'];
+const COLOR_KEYS=['black','purple','blue','red','green','orange'];
 const LEVELS={1:{name:'Schwach',desc:'Übersieht oft etwas'},2:{name:'Mittel',desc:'Fängt und blockt'},3:{name:'Schwer',desc:'Rechnet voraus'},4:{name:'Boss-Level',desc:'Setzt Gabeln, wehrt Einkreisungen ab'}};
 const SIZES={s:{label:'Klein',w:14,h:10},m:{label:'Mittel',w:22,h:16},l:{label:'Groß',w:30,h:22},xl:{label:'Riesig',w:40,h:28}};
 const PEER_SRC='https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js';
@@ -712,7 +745,7 @@ const cfg=Object.assign({mode:'cpu',level:2,cpuColor:'blue',first:'me',count:2,
   size:'m',liveName:'',liveColor:'blue',sound:true},store.get('cfg',{}));
 if(!['cpu','local','live'].includes(cfg.mode))cfg.mode='cpu';
 if(![1,2,3,4].includes(cfg.level))cfg.level=2;
-if(!['black','purple','blue'].includes(cfg.cpuColor))cfg.cpuColor='blue';
+if(!COLOR_KEYS.includes(cfg.cpuColor)||cfg.cpuColor==='red')cfg.cpuColor='blue';
 if(!SIZES[cfg.size])cfg.size='m';
 if(!COLOR_KEYS.includes(cfg.liveColor))cfg.liveColor='blue';
 if(!Array.isArray(cfg.local)||cfg.local.length!==4)cfg.local=[{name:'Spieler 1',color:'blue'},{name:'Spieler 2',color:'red'},{name:'Spieler 3',color:'black'},{name:'Spieler 4',color:'purple'}];
@@ -728,9 +761,12 @@ function shapeSVG(key,s){
   if(c.shape==='circle')inner=`<circle cx="${m}" cy="${m}" r="${s*.25}" fill="${h}"/>`;
   else if(c.shape==='square'){const a=s*.44;inner=`<rect x="${m-a/2}" y="${m-a/2}" width="${a}" height="${a}" rx="${s*.035}" fill="${h}"/>`;}
   else if(c.shape==='diamond'){const r=s*.31;inner=`<path d="M${m} ${m-r}L${m+r} ${m}L${m} ${m+r}L${m-r} ${m}Z" fill="${h}"/>`;}
-  else{const a=s*.62,hh=a*Math.sqrt(3)/2,cy=m+hh/6;inner=`<path d="M${m} ${cy-2*hh/3}L${m+a/2} ${cy+hh/3}L${m-a/2} ${cy+hh/3}Z" fill="${h}" stroke="${h}" stroke-width="${s*.03}" stroke-linejoin="round"/>`;}
+  else if(c.shape==='triangle'){const a=s*.62,hh=a*Math.sqrt(3)/2,cy=m+hh/6;inner=`<path d="M${m} ${cy-2*hh/3}L${m+a/2} ${cy+hh/3}L${m-a/2} ${cy+hh/3}Z" fill="${h}" stroke="${h}" stroke-width="${s*.03}" stroke-linejoin="round"/>`;}
+  else inner=`<path d="${polyD(c.shape,m,m,s*.25)}" fill="${h}" stroke="${h}" stroke-width="${s*.02}" stroke-linejoin="round"/>`;
   return`<svg viewBox="0 0 ${s} ${s}" width="${s}" height="${s}" aria-hidden="true">${inner}</svg>`;
 }
+function polyPts(shape,x,y,r){const pts=[];if(shape==='star'){for(let k=0;k<10;k++){const a=-Math.PI/2+k*Math.PI/5,rr=k%2?r*.62:r*1.38;pts.push([x+rr*Math.cos(a),y+rr*Math.sin(a)]);}}else{for(let k=0;k<6;k++){const a=k*Math.PI/3,rr=r*1.12;pts.push([x+rr*Math.cos(a),y+rr*Math.sin(a)]);}}return pts;}
+function polyD(shape,x,y,r){return polyPts(shape,x,y,r).map((p,k)=>(k?'L':'M')+p[0].toFixed(2)+' '+p[1].toFixed(2)).join('')+'Z';}
 function chipHTML(key,size){return shapeSVG(key,size);}
 
 /* ===================== Segment-Controls und Setup-Oberfläche ===================== */
@@ -963,7 +999,8 @@ function shapePath(c,sh,x,y,r){
   if(sh==='circle')c.arc(x,y,r,0,Math.PI*2);
   else if(sh==='square'){const a=r*1.72;c.rect(x-a/2,y-a/2,a,a);}
   else if(sh==='diamond'){const h=r*1.24;c.moveTo(x,y-h);c.lineTo(x+h,y);c.lineTo(x,y+h);c.lineTo(x-h,y);c.closePath();}
-  else{const a=r*2.5,hh=a*Math.sqrt(3)/2,cy=y+hh/6;c.moveTo(x,cy-2*hh/3);c.lineTo(x+a/2,cy+hh/3);c.lineTo(x-a/2,cy+hh/3);c.closePath();}
+  else if(sh==='triangle'){const a=r*2.5,hh=a*Math.sqrt(3)/2,cy=y+hh/6;c.moveTo(x,cy-2*hh/3);c.lineTo(x+a/2,cy+hh/3);c.lineTo(x-a/2,cy+hh/3);c.closePath();}
+  else{polyPts(sh,x,y,r).forEach((p,k)=>k?c.lineTo(p[0],p[1]):c.moveTo(p[0],p[1]));c.closePath();}
 }
 function regionGeo(reg){
   const key=L.k+','+L.sx+','+L.sy;if(reg._key===key)return;

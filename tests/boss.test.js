@@ -33,3 +33,10 @@ console.log(`Boss-Tests: ${ok} ok, ${fail} Fehler`);
  put(s,[[5,3],[4,4],[5,5],[7,3],[8,4],[7,5]],1); // gemeinsames Schließfeld (6,4) würde beide fangen -> Boss nimmt es sofort
  const m=E.choose(E.clone(s),1,4);const A=E.clone(s);E.place(A,m,1);t('Boss schließt doppelt',A.score[1]===2);}
 console.log(`Boss-Tests gesamt: ${ok} ok, ${fail} Fehler`);
+// Linie zum Rand: Gegner (0) baut eine Gerade nach rechts Richtung Rand, Boss (1) soll die Spitze blockieren
+{const s=E.create(22,16,2);
+ put(s,[[10,4],[11,9],[9,11]],1);
+ put(s,[[8,7],[9,7],[10,7],[11,7],[12,7],[13,7]],0);
+ const m=E.choose(E.clone(s),1,4);const x=m%s.W,y=(m/s.W)|0;
+ t(`Boss blockiert Linienspitze (gewählt ${x},${y})`,(x===14||x===15)&&y>=6&&y<=8);}
+console.log(`Boss-Tests gesamt: ${ok} ok, ${fail} Fehler`);
