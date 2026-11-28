@@ -10,6 +10,9 @@ Das Spiel vom Karopapier im Browser: Setzt abwechselnd Punkte auf die Kreuzungen
 - **Mehrspieler:** 2 bis 4 Spieler an einem Gerät, jeder wählt seine Farbe (Schwarz, Lila, Blau, Rot, Grün, Orange).
 - **Live:** Eröffne ein Spiel und schicke den Link an bis zu drei Mitspieler. Jeder spielt an seinem eigenen Gerät. Die Verbindung läuft direkt zwischen den Browsern (WebRTC über [PeerJS](https://peerjs.com/)). Zum Vermitteln wird der öffentliche PeerJS-Server genutzt.
 
+## 3D-Ansicht
+Während des Spiels lässt sich zwischen 2D und 3D umschalten. In 3D liegt das Karoblatt auf dem Tisch, die Steine haben Form und Farbe, Einkreisungen bekommen einen Zaun. Ziehen dreht die Ansicht, Tippen setzt einen Stein. Die 3D-Ansicht lädt [Three.js](https://threejs.org/) 0.160 bei Bedarf von unpkg.
+
 ## Regeln
 1. Ihr setzt abwechselnd einen Punkt auf eine Kreuzung.
 2. Eigene Punkte verbinden sich waagerecht, senkrecht und schräg mit ihren Nachbarn.
