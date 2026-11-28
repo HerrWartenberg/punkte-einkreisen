@@ -268,7 +268,7 @@ details.rules p{font-size:12px;color:var(--ink2);margin:0 0 14px}
           <div class="list" id="levelList" role="radiogroup" aria-label="Computergegner"></div>
           <button class="boss" type="button" id="bossBtn" role="radio" aria-checked="false">
             <svg class="crest" width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><path d="M5 21L7 9L12 14L15 6L18 14L23 9L25 21Z" fill="#F5C451" stroke="#F5C451" stroke-width="1.5" stroke-linejoin="round"/><rect x="5" y="22.5" width="20" height="3" rx="1.5" fill="#F5C451"/></svg>
-            <span class="t"><span class="n">Boss-Level</span><br><span class="d">Der stärkste Computer, stellt Fallen</span></span>
+            <span class="t"><span class="n">Boss-Level</span><br><span class="d">Setzt Gabeln, wehrt Einkreisungen ab</span></span>
             <svg class="check" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10.5l4 4 8-9" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </button>
         </div>
@@ -524,10 +524,11 @@ function ENGINE(){
     }
     const scored=cs.map(c=>{const e=evalBase(s,c,p);return{c,A:e.A,gain:e.gain,block:e.block,v:e.v+R()*3};}).sort((a,b)=>b.v-a.v);
     if(level===2){const top=scored.slice(0,10);for(const m of top)m.v-=danger(m.A,m.c,p)*95;top.sort((a,b)=>b.v-a.v);return top[0].c;}
-    const o=(p+1)%s.n,deadline=clock()+(level===4?2200:900);
-    let immediate=0;for(const m of scored){const v=m.gain*100+m.block*90;if(v>immediate)immediate=v;}
-    const F=forcing(s,p,o,level===4?2:1,clock()+(level===4?900:400));
-    if(F&&F.gain*95>immediate)return F.m;
+    if(level===4&&s.n===2)return boss(s,p,scored);
+    const o=(p+1)%s.n,deadline=clock()+(level>=4?2200:900);
+    let immediate=0,nowGain=0;for(const m of scored){const v=m.gain*100+m.block*90;if(v>immediate)immediate=v;if(m.gain>nowGain)nowGain=m.gain;}
+    const F=forcing(s,p,o,level>=4?2:1,clock()+(level>=4?900:400));
+    if(F&&F.gain>nowGain&&F.gain*95>immediate)return F.m;
     const top=scored.slice(0,level===3?12:10);
     for(const m of top){
       const t=threats(m.A,p,cands(m.A,2));
@@ -560,7 +561,130 @@ function ENGINE(){
     v+=my*90;if(oc>=2&&my===0)v-=om*80;
     return v;
   }
-  return{create,clone,legal,anyLegal,place,gainIf,captureFor,choose,cands,countAlive};
+
+  /* ===================== Boss: Einkreis-Abstand je Gruppe (Max-Flow) und 3-Zug-Suche ===================== */
+  const INF=1000,BK=4,W4=4,W5=0;
+  /* Wie viele Punkte braucht att mindestens, um die Gruppe cells einzuschließen? Liefert d (bis K+1) und die entscheidenden Felder. */
+  function enclosure(s,att,cells,K,blockCell){
+    const W=s.W,H=s.H;let x0=W,y0=H,x1=0,y1=0;
+    for(const c of cells){const x=c%W,y=(c/W)|0;if(x<x0)x0=x;if(y<y0)y0=y;if(x>x1)x1=x;if(y>y1)y1=y;}
+    const R=8;x0=Math.max(0,x0-R);y0=Math.max(0,y0-R);x1=Math.min(W-1,x1+R);y1=Math.min(H-1,y1+R);
+    const ww=x1-x0+1,wh=y1-y0+1,M=ww*wh,S=2*M,T=2*M+1,NN=2*M+2,maxE=M*14+cells.length*2+8;
+    const head=new Int32Array(NN).fill(-1),nxt=new Int32Array(maxE),to=new Int32Array(maxE),cap=new Int32Array(maxE),ccap=new Int32Array(M);let ec=0;
+    const add=(u,v,c)=>{to[ec]=v;cap[ec]=c;nxt[ec]=head[u];head[u]=ec++;to[ec]=u;cap[ec]=0;nxt[ec]=head[v];head[v]=ec++;};
+    for(let k=0;k<M;k++){
+      const x=x0+k%ww,y=y0+((k/ww)|0),i=y*W+x;let c;
+      if(s.pt[i]===att&&!s.dead[i])c=0;else if(i===blockCell)c=INF;else if(s.pt[i]===-1&&s.terr[i]===-1)c=1;else c=INF;
+      ccap[k]=c;if(c===0)continue;
+      add(2*k,2*k+1,c);
+      if(x===0||y===0||x===W-1||y===H-1||x===x0||y===y0||x===x1||y===y1)add(2*k+1,T,INF);
+      if(x>x0)add(2*k+1,2*(k-1),INF);if(x<x1)add(2*k+1,2*(k+1),INF);if(y>y0)add(2*k+1,2*(k-ww),INF);if(y<y1)add(2*k+1,2*(k+ww),INF);
+    }
+    for(const c of cells){const x=c%W,y=(c/W)|0;add(S,2*((y-y0)*ww+(x-x0)),INF);}
+    const par=new Int32Array(NN),q=new Int32Array(NN);let flow=0;
+    while(flow<=K){
+      par.fill(-1);par[S]=-2;let h=0,t=0,found=false;q[t++]=S;
+      while(h<t&&!found){const u=q[h++];for(let e=head[u];e!==-1;e=nxt[e]){const v=to[e];if(cap[e]>0&&par[v]===-1){par[v]=e;if(v===T){found=true;break;}q[t++]=v;}}}
+      if(!found)break;
+      let b=INF;for(let v=T;v!==S;v=to[par[v]^1])if(cap[par[v]]<b)b=cap[par[v]];
+      if(b>=INF)return{d:99,cut:[]};
+      for(let v=T;v!==S;v=to[par[v]^1]){cap[par[v]]-=b;cap[par[v]^1]+=b;}
+      flow+=b;
+    }
+    if(flow>K)return{d:flow,cut:[]};
+    par.fill(-1);par[S]=-2;let h=0,t=0;q[t++]=S;
+    while(h<t){const u=q[h++];for(let e=head[u];e!==-1;e=nxt[e]){const v=to[e];if(cap[e]>0&&par[v]===-1){par[v]=e;q[t++]=v;}}}
+    const cut=[];for(let k=0;k<M;k++)if(ccap[k]===1&&par[2*k]!==-1&&par[2*k+1]===-1)cut.push((y0+((k/ww)|0))*W+x0+k%ww);
+    return{d:flow,cut};
+  }
+  /* Gruppen lebender Punkte, die att einkreisen könnte (4er-zusammenhängend) */
+  function groupsOf(s,att,mask){
+    const W=s.W,N=s.N,seen=new Uint8Array(N),out=[];
+    for(let i=0;i<N;i++){
+      const v=s.pt[i];if(v===-1||v===att||s.dead[i]||seen[i])continue;
+      const cells=[i];seen[i]=1;
+      for(let k=0;k<cells.length;k++){const c=cells[k],x=c%W;
+        const nb=[x>0?c-1:-1,x<W-1?c+1:-1,c-W,c+W];
+        for(const j of nb){if(j<0||j>=N||seen[j])continue;const u=s.pt[j];if(u===-1||u===att||s.dead[j])continue;seen[j]=1;cells.push(j);}}
+      if(mask){let hit=false;for(const c of cells)if(mask[c]){hit=true;break;}if(!hit)continue;}
+      out.push(cells);
+    }
+    return out;
+  }
+  /* Gruppe bewerten: Abstand d, entscheidende Felder, Gabel (bleibt nach einem Block trotzdem 1 Punkt entfernt) */
+  function analyzeGroup(s,att,cells){
+    const r=enclosure(s,att,cells,BK,-1);let fork=false;
+    if(r.d===1&&r.cut.length){const r2=enclosure(s,att,cells,1,r.cut[0]);fork=r2.d===1;}
+    return{att,d:r.d,size:cells.length,fork,cut:r.cut,cells};
+  }
+  function aggregate(list,p,toMove,scoreDiff){
+    let v=scoreDiff*100;
+    for(const side of [p,1-p]){
+      const a2m=toMove===side;let acc=0;const d1=[],forks=[];
+      for(const g of list){if(g.att!==side)continue;
+        if(g.d===1){(g.fork?forks:d1).push(g.size*100);}
+        else if(g.d===2)acc+=g.size*(a2m?30:12);
+        else if(g.d===3)acc+=g.size*(a2m?9:4);
+        else if(g.d===4)acc+=g.size*(a2m?W4:W4/2);
+        else if(g.d===5)acc+=g.size*(a2m?W5:W5/2);}
+      d1.sort((a,b)=>b-a);
+      if(a2m){const all=d1.concat(forks).sort((a,b)=>b-a);all.forEach((x,k)=>{acc+=x*(k===0?.95:.6);});}
+      else{for(const f of forks)acc+=f*.85;d1.forEach((x,k)=>{acc+=x*(k===0?.08:.6);});}
+      v+=(side===p?1:-1)*acc;
+    }
+    return v;
+  }
+  function leafEval(s,side,path,ctx){
+    const W=s.W,H=s.H,mask=new Uint8Array(s.N),RAD=6;
+    for(const m of path){const mx=m%W,my=(m/W)|0;for(let y=Math.max(0,my-RAD);y<=Math.min(H-1,my+RAD);y++)for(let x=Math.max(0,mx-RAD);x<=Math.min(W-1,mx+RAD);x++)mask[y*W+x]=1;}
+    const list=[];
+    for(const g of ctx.root){let ok=true;for(const c of g.cells){if(mask[c]||s.dead[c]){ok=false;break;}}if(ok)list.push(g);}
+    for(const att of [0,1])for(const cells of groupsOf(s,att,mask))list.push(analyzeGroup(s,att,cells));
+    return aggregate(list,side,side,s.score[side]-s.score[1-side]);
+  }
+  function nodeCands(s,side,path,ctx,limit){
+    const set=new Set();for(const c of ctx.crit.keys())if(legal(s,c))set.add(c);
+    if(path.length)for(const c of localCands(s,path.slice(-2),2))set.add(c);
+    const arr=[];for(const c of set){const sc=(ctx.crit.get(c)||0)+gainIf(s,c,side)*100+gainIf(s,c,1-side)*90;arr.push({c,sc});}
+    arr.sort((a,b)=>b.sc-a.sc);return arr.slice(0,limit).map(x=>x.c);
+  }
+  function negamax(s,side,depth,alpha,beta,path,ctx){
+    if(depth===0||clock()>ctx.hard||!anyLegal(s))return leafEval(s,side,path,ctx);
+    const cs=nodeCands(s,side,path,ctx,depth>=3?9:depth===2?7:6);if(!cs.length)return leafEval(s,side,path,ctx);
+    let best=-Infinity;
+    for(const c of cs){const B=clone(s);place(B,c,side);const v=-negamax(B,1-side,depth-1,-beta,-alpha,path.concat(c),ctx);
+      if(v>best)best=v;if(v>alpha)alpha=v;if(alpha>=beta)break;}
+    return best;
+  }
+  function boss(s,p,scored){
+    const o=1-p,t0=clock();
+    const root=[];for(const att of [p,o])for(const cells of groupsOf(s,att,null))root.push(analyzeGroup(s,att,cells));
+    const crit=new Map();
+    for(const g of root){if(g.d>BK)continue;const w=g.size*(g.d===1?40:g.d===2?15:g.d===3?6:2)*(g.att===o?1.1:1);for(const c of g.cut)crit.set(c,(crit.get(c)||0)+w);}
+    let myDanger=0,myCap=0;for(const g of root){if(g.d===1){if(g.att===o)myDanger=Math.max(myDanger,g.size);else myCap=Math.max(myCap,g.size);}}
+    let nowGain=0;for(const m of scored)if(m.gain>nowGain)nowGain=m.gain;
+    const F=forcing(s,p,o,1,t0+500);if(F&&F.gain>Math.max(myDanger,myCap,nowGain))return F.m;
+    const ctx={root,crit,deadline:t0+2400,hard:t0+3200};
+    const base=new Map();for(const m of scored.slice(0,10))base.set(m.c,m.v);
+    for(const c of crit.keys())if(legal(s,c)&&!base.has(c))base.set(c,0);
+    const order=[...base.entries()].map(([c,v])=>({c,k:(crit.get(c)||0)+v,now:gainIf(s,c,p)})).sort((a,b)=>b.now-a.now||b.k-a.k).slice(0,16);
+    let best=order[0].c;
+    for(const D of [3,5]){
+      if(D>3&&clock()>t0+700)break;
+      let bv=-Infinity,bm=-1;
+      for(const m of order){
+        if(clock()>ctx.deadline&&bm>=0)break;
+        const A=clone(s);place(A,m.c,p);
+        const v=-negamax(A,o,D-1,-Infinity,bv===-Infinity?Infinity:-bv,[m.c],ctx)+m.k*.01+m.now*30;
+        if(v>bv){bv=v;bm=m.c;}
+      }
+      if(bm>=0)best=bm;
+      const k=order.findIndex(m=>m.c===best);if(k>0)order.unshift(order.splice(k,1)[0]);
+      if(clock()>ctx.deadline)break;
+    }
+    return best;
+  }
+  return{create,clone,legal,anyLegal,place,gainIf,captureFor,choose,cands,countAlive,groupsOf,analyzeGroup,enclosure};
 }
 /*ENGINE-END*/
 
@@ -574,8 +698,8 @@ const COLORS={
   red:{label:'Rot',hex:'#D32F2F',shape:'triangle'}
 };
 const COLOR_KEYS=['black','purple','blue','red'];
-const LEVELS={1:{name:'Schwach',desc:'Übersieht oft etwas'},2:{name:'Mittel',desc:'Fängt und blockt'},3:{name:'Schwer',desc:'Rechnet voraus'},4:{name:'Boss-Level',desc:'Stellt Fallen über mehrere Züge'}};
-const SIZES={s:{label:'Klein',w:14,h:10},m:{label:'Mittel',w:22,h:16},l:{label:'Groß',w:30,h:22}};
+const LEVELS={1:{name:'Schwach',desc:'Übersieht oft etwas'},2:{name:'Mittel',desc:'Fängt und blockt'},3:{name:'Schwer',desc:'Rechnet voraus'},4:{name:'Boss-Level',desc:'Setzt Gabeln, wehrt Einkreisungen ab'}};
+const SIZES={s:{label:'Klein',w:14,h:10},m:{label:'Mittel',w:22,h:16},l:{label:'Groß',w:30,h:22},xl:{label:'Riesig',w:40,h:28}};
 const PEER_SRC='https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js';
 const PEER_PREFIX='punkte-einkreisen-';
 const RM=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -745,7 +869,7 @@ function save(){
 function restore(){
   const s=store.get('game',null);
   if(!s||s.v!==1||s.over||!Array.isArray(s.players)||s.players.length<2||!Array.isArray(s.actions))return false;
-  if(!(s.W>=5&&s.W<=40&&s.H>=5&&s.H<=40))return false;
+  if(!(s.W>=5&&s.W<=48&&s.H>=5&&s.H<=48))return false;
   newGame({players:s.players,W:s.W,H:s.H,first:s.first|0,mode:s.mode,sizeKey:s.sizeKey});
   for(const a of s.actions)doAction(a,{instant:true});
   updateUI();requestDraw();
@@ -1214,7 +1338,7 @@ function guestData(n,d){
     const me=n.lobby.players.find(p=>p.id===n.myId);if(me&&me.color!==cfg.liveColor){toast(`Deine Farbe war vergeben. Du spielst ${COLORS[me.color].label}.`);}
     renderLive();if(game&&game.live){updateUI();}return;}
   if(d.t==='sync'){
-    const pls=cleanPlayers(d.players);const W=d.W|0,H=d.H|0;if(pls.length<2||W<5||H<5||W>40||H>40)return;
+    const pls=cleanPlayers(d.players);const W=d.W|0,H=d.H|0;if(pls.length<2||W<5||H<5||W>48||H>48)return;
     n.joined=true;n.started=true;n.lobby.players=pls;n.round=d.round|0;n.pending=false;
     const acts=Array.isArray(d.actions)?d.actions.filter(a=>Number.isInteger(a)&&a>=-1&&a<W*H):[];
     startLiveGame(pls,W,H,Math.min(pls.length-1,Math.max(0,d.first|0)),acts,!!d.over);

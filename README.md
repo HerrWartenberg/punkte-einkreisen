@@ -5,7 +5,8 @@ Das Spiel vom Karopapier im Browser: Setzt abwechselnd Punkte auf die Kreuzungen
 **Spielen:** https://herrwartenberg.github.io/punkte-einkreisen/
 
 ## Modi
-- **Computer:** Du gegen den Computer in vier Stufen: Schwach, Mittel, Schwer und Boss-Level. Der Computer spielt Rot, du wählst Schwarz, Lila oder Blau.
+- **Computer:** Du gegen den Computer in vier Stufen: Schwach, Mittel, Schwer und Boss-Level. Der Computer spielt Rot, du wählst Schwarz, Lila oder Blau. Der Boss berechnet für jede Punktgruppe, wie viele Punkte zum Einkreisen fehlen, setzt Gabeln (zwei Drohungen auf einmal), verteidigt gegen große Einkreisungen und rechnet bis zu fünf Züge voraus.
+- **Spielfeld:** Klein (14 × 10), Mittel (22 × 16), Groß (30 × 22) oder Riesig (40 × 28).
 - **Mehrspieler:** 2 bis 4 Spieler an einem Gerät, jeder wählt seine Farbe.
 - **Live:** Eröffne ein Spiel und schicke den Link an bis zu drei Mitspieler. Jeder spielt an seinem eigenen Gerät. Die Verbindung läuft direkt zwischen den Browsern (WebRTC über [PeerJS](https://peerjs.com/)). Zum Vermitteln wird der öffentliche PeerJS-Server genutzt.
 
