@@ -343,6 +343,11 @@ details.rules p{font-size:12px;color:var(--ink2);margin:0 0 14px}
         <div class="label">Spielfeld</div>
         <div id="segSize"></div>
       </div>
+      <div class="field">
+        <div class="label">Ansicht</div>
+        <div id="segView2"></div>
+        <div id="segTheme2" style="margin-top:8px"></div>
+      </div>
 
       <button class="btn primary big" id="btnStart" type="button">Los geht’s</button>
       <button class="btn" id="btnBack" type="button" hidden>Zurück zum Spiel</button>
@@ -1773,7 +1778,7 @@ function createView3D(THREE,OrbitControls){
   };
 }
 async function setView(mode){
-  cfg.view=mode;saveCfg();segView&&segView.set(mode);document.body.classList.toggle('view3d',mode==='3d');
+  cfg.view=mode;saveCfg();segView&&segView.set(mode);typeof segView2!=='undefined'&&segView2.set(mode);$('#segTheme2').hidden=mode!=='3d';document.body.classList.toggle('view3d',mode==='3d');
   $('#btnResetView').hidden=mode!=='3d';$('#segTheme').hidden=mode!=='3d';
   if(mode==='3d'){
     if(!v3){
@@ -1782,7 +1787,7 @@ async function setView(mode){
         const [THREE,oc]=await Promise.all([import('three'),import('three/addons/controls/OrbitControls.js')]);
         const test=document.createElement('canvas');if(!(test.getContext('webgl2')||test.getContext('webgl')))throw new Error('webgl');
         v3=createView3D(THREE,oc.OrbitControls);
-      }catch(e){v3Loading=false;toast('Die 3D-Ansicht konnte nicht geladen werden. Bist du online?');cfg.view='2d';saveCfg();segView.set('2d');document.body.classList.remove('view3d');$('#btnResetView').hidden=true;$('#segTheme').hidden=true;return;}
+      }catch(e){v3Loading=false;toast('Die 3D-Ansicht konnte nicht geladen werden. Bist du online?');cfg.view='2d';saveCfg();segView.set('2d');segView2.set('2d');$('#segTheme2').hidden=true;document.body.classList.remove('view3d');$('#btnResetView').hidden=true;$('#segTheme').hidden=true;return;}
       v3Loading=false;$('#toast').hidden=true;
     }
     if(cfg.view!=='3d')return;
@@ -1796,8 +1801,13 @@ async function setView(mode){
 window.addEventListener('beforeunload',e=>{if(net&&net.role==='host'&&net.started&&game&&!game.over){e.preventDefault();e.returnValue='';}});
 if(joinCode){cfg.mode='live';}
 const segView=seg($('#segView'),[{value:'2d',label:'2D'},{value:'3d',label:'3D'}],cfg.view==='3d'?'3d':'2d',v=>setView(v),'Ansicht');
+const segView2=seg($('#segView2'),[{value:'2d',label:'2D'},{value:'3d',label:'3D'}],cfg.view==='3d'?'3d':'2d',v=>setView(v),'Ansicht');
 if(cfg.theme3d!=='island')cfg.theme3d='classic';
-seg($('#segTheme'),[{value:'classic',label:'Klassisch'},{value:'island',label:'Inselwelt'}],cfg.theme3d,v=>{cfg.theme3d=v;saveCfg();if(v3)v3.setTheme(v);},'3D-Thema');
+const themeOpts=[{value:'classic',label:'Klassisch'},{value:'island',label:'Inselwelt'}];
+function setTheme3d(v){cfg.theme3d=v;saveCfg();segTheme.set(v);segTheme2.set(v);if(v3)v3.setTheme(v);}
+const segTheme=seg($('#segTheme'),themeOpts,cfg.theme3d,setTheme3d,'3D-Thema');
+const segTheme2=seg($('#segTheme2'),themeOpts,cfg.theme3d,setTheme3d,'3D-Thema');
+$('#segTheme2').hidden=cfg.view!=='3d';
 $('#btnResetView').addEventListener('click',()=>{v3&&v3.reset();});
 renderSetup();
 if(!joinCode&&hashReview()){/* Partie-Link */}
