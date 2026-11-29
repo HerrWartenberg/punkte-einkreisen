@@ -36,3 +36,10 @@ node tests/engine.test.js
 - „Partie kopieren“ (Seitenleiste und Ergebnisblatt) legt einen Text in die Zwischenablage: Modus, Feld, Spieler, Stand, alle Züge als Spalte-Zeile und einen Link `#partie-…`.
 - Der Link öffnet die Partie zum Nachspielen: mit ‹ › oder dem Regler Zug für Zug, „Ab hier weiterspielen“ setzt die Partie ab der gewählten Stelle fort (gegen den Computer mit derselben Stufe).
 - Format: `1.<c|m>.<B>.<H>.<Beginner>.<farbe[stufe]>_….<Züge>`, jeder Zug 2 Zeichen Basis 36 (Index y·B+x), `zz` = ausgesetzt. Namen stehen nicht im Link.
+
+## 3D-Thema Inselwelt
+- In der 3D-Ansicht wählbar: „Klassisch“ oder „Inselwelt“ (gespeichert in `cfg.theme3d`).
+- Meer mit Wellen, helle Lagune als Spielfeld, Bojen an den Ecken, Felsen und Palmeninseln draußen.
+- Punkte sind Leuchttürme (Sockel in der Form der Farbe), steigen beim Setzen aus dem Wasser.
+- Stege verbinden benachbarte lebende eigene Leuchttürme (gerade und schräg), so sieht man die Ketten.
+- Beim Einkreisen hebt sich eine Sandinsel mit Rand in der Fängerfarbe und Palmen; gefangene Leuchttürme erlöschen und neigen sich.
