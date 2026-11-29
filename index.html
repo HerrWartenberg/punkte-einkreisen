@@ -124,6 +124,10 @@ input:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline
 .btn.danger{background:var(--danger);color:#fff}
 .btn:disabled{opacity:.4;cursor:not-allowed;transform:none}
 .btn.link{background:none;min-height:32px;padding:0 4px;color:var(--accent);font-weight:500}
+.review{display:grid;grid-template-columns:44px 1fr 44px;gap:8px;align-items:center;margin-bottom:8px}
+.review .btn{padding:0;font-size:22px;font-weight:500}
+.review input{width:100%;accent-color:var(--accent);min-height:44px;margin:0}
+.revpos{font-size:13px;color:var(--ink2);font-variant-numeric:tabular-nums;margin:-2px 2px 8px}
 .actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 #btnStart{position:sticky;bottom:12px;z-index:3;box-shadow:0 6px 18px rgba(10,100,180,.28)}
 
@@ -253,11 +257,22 @@ details.rules p{font-size:12px;color:var(--ink2);margin:0 0 14px}
         <ul class="scores" id="scores"></ul>
       </div>
       <div class="field"><div class="label">Ansicht</div><div id="segView"></div><button class="btn link" id="btnResetView" type="button" hidden style="align-self:flex-start;margin-top:4px">Ansicht zurücksetzen</button></div>
+      <div class="field" id="reviewBox" hidden>
+        <div class="label">Nachspielen</div>
+        <div class="review">
+          <button class="btn" id="revPrev" type="button" aria-label="Einen Zug zurück">‹</button>
+          <input type="range" id="revRange" min="0" max="0" value="0" step="1" aria-label="Zug">
+          <button class="btn" id="revNext" type="button" aria-label="Einen Zug vor">›</button>
+        </div>
+        <div class="revpos" id="revPos"></div>
+        <button class="btn primary" id="revPlay" type="button">Ab hier weiterspielen</button>
+      </div>
       <div class="meta" id="meta"></div>
       <div class="actions">
         <button class="btn" id="btnNew" type="button">Neues Spiel</button>
         <button class="btn" id="btnEnd" type="button">Beenden</button>
       </div>
+      <button class="btn link" id="btnCopy" type="button" style="align-self:flex-start">Partie kopieren</button>
     </section>
 
     <!-- Einstellungen -->
@@ -367,6 +382,7 @@ details.rules p{font-size:12px;color:var(--ink2);margin:0 0 14px}
           <button class="btn" id="resView" type="button">Blatt ansehen</button>
           <button class="btn primary" id="resAgain" type="button">Nochmal</button>
         </div>
+        <button class="btn link" id="resCopy" type="button" style="margin-top:6px">Partie kopieren</button>
       </div>
     </div>
     <div class="toast" id="toast" role="status" hidden></div>
@@ -894,7 +910,7 @@ function doAction(i,opts={}){
   return true;
 }
 function afterTurn(){
-  const g=game;if(!g||g.over)return;
+  const g=game;if(!g||g.over||g.review)return;
   const pl=g.players[g.turn];
   if(pl.kind==='cpu')runCPU();
   if(g.live&&net&&net.role==='host')checkOfflineTurn();
@@ -904,7 +920,7 @@ function endGame(){
   g.over=true;cpuToken++;g.busy=false;save();updateUI();requestDraw();showResult();
 }
 function save(){
-  const g=game;if(!g||g.live)return;
+  const g=game;if(!g||g.live||g.review)return;
   store.set('game',{v:1,players:g.players,W:g.W,H:g.H,first:g.first,actions:g.actions,over:g.over,mode:g.mode,sizeKey:g.sizeKey});
 }
 function restore(){
@@ -1066,7 +1082,7 @@ function hit(cx,cy){
   return iy*L.W+ix;
 }
 function isMyTurn(){const g=game;if(!g)return false;if(g.live)return net&&g.turn===net.myIndex&&!net.pending;return g.players[g.turn].kind==='human';}
-function canAct(){const g=game;return!!(g&&!g.over&&!g.busy&&!showSetupBlocks()&&isMyTurn());}
+function canAct(){const g=game;return!!(g&&!g.over&&!g.review&&!g.busy&&!showSetupBlocks()&&isMyTurn());}
 function showSetupBlocks(){return false;}
 function myColor(){const g=game;if(!g||g.over)return null;if(g.live)return net&&g.players[net.myIndex]?g.players[net.myIndex].color:null;const p=g.players[g.turn];return p.kind==='human'?p.color:null;}
 function act(i){
@@ -1113,7 +1129,11 @@ function updateUI(){
   if(!g)return;
   const p=g.players[g.turn];
   let who,sub,eyebrow='Am Zug',chip=p.color;
-  if(g.over){
+  if(g.review){
+    const R=g.review;eyebrow='Nachspielen';
+    if(R.k===0){who='Startstellung';sub=`${playerLabel(g.turn)} beginnt`;chip=p.color;}
+    else{const lp=R.movers[R.k-1];who=`Zug ${R.k} von ${R.n}`;chip=g.players[lp].color;sub=R.all[R.k-1]<0?`${playerLabel(lp)} setzt aus`:`${playerLabel(lp)} · ${cellName(R.all[R.k-1],g.W)}`;}
+  }else if(g.over){
     const best=Math.max(...g.st.score);const win=g.players.map((q,i)=>i).filter(i=>g.st.score[i]===best);
     eyebrow='Spiel beendet';chip=g.players[win[0]].color;who=win.length>1?'Unentschieden':playerLabel(win[0]);sub=win.length>1?'Gleich viele gefangen':'hat gewonnen';
   }else{
@@ -1126,18 +1146,18 @@ function updateUI(){
     }
     else sub=g.mode==='cpu'?'Tippe auf eine Kreuzung.':'ist am Zug';
   }
-  const key=g.turn+'|'+g.over;const card=$('#turnCard');
+  const key=g.turn+'|'+g.over+'|'+!!g.review;const card=$('#turnCard');
   if(key!==lastTurnKey){card.classList.remove('swap');void card.offsetWidth;card.classList.add('swap');lastTurnKey=key;}
   $('#turnEyebrow').textContent=eyebrow;$('#turnWho').textContent=who;$('#turnSub').innerHTML=sub;$('#turnChip').innerHTML=chipHTML(chip,52);
   const ul=$('#scores');
   if(ul.children.length!==g.players.length){ul.innerHTML='';g.players.forEach(()=>{const li=document.createElement('li');li.innerHTML='<span class="chip"></span><span class="nm"><span class="a"></span><small></small></span><span class="pts"></span>';ul.appendChild(li);});}
   g.players.forEach((q,i)=>{
-    const li=ul.children[i];li.classList.toggle('cur',!g.over&&i===g.turn);
+    const li=ul.children[i];li.classList.toggle('cur',!g.over&&!g.review&&i===g.turn);
     li.querySelector('.chip').innerHTML=chipHTML(q.color,30);
     li.querySelector('.a').textContent=playerLabel(i);
     const sm=li.querySelector('small');let note='';
     if(g.live&&net){const lp=net.lobby.players[i];if(lp&&!lp.online){note='offline';sm.className='off';}else sm.className='';}
-    if(!note&&!g.over&&i===g.turn)note='am Zug';
+    if(!note&&!g.over&&!g.review&&i===g.turn)note='am Zug';
     sm.textContent=note;
     li.querySelector('.pts').textContent=g.st.score[i];
   });
@@ -1146,7 +1166,11 @@ function updateUI(){
   if(g.mode==='cpu')meta=`Computer · ${LEVELS[g.players[1].level].name} · Feld ${sz}\u00a0(${g.W}\u00a0×\u00a0${g.H})`;
   else if(g.live)meta=`Live · ${g.players.length} Spieler · Feld\u00a0${g.W}\u00a0×\u00a0${g.H}`;
   else meta=`Mehrspieler · ${g.players.length} Spieler · Feld ${sz}\u00a0(${g.W}\u00a0×\u00a0${g.H})`;
+  if(g.review)meta='Nachgespielte Partie · '+meta.replace(/^Live/,'Live-Partie');
   $('#meta').textContent=meta;
+  $('#reviewBox').hidden=!g.review;$('#btnEnd').hidden=!!g.review;
+  if(g.review){const R=g.review,r=$('#revRange');r.max=R.n;r.value=R.k;$('#revPrev').disabled=R.k===0;$('#revNext').disabled=R.k===R.n;
+    $('#revPos').textContent=`Stand nach Zug ${R.k}: ${g.st.score.join(' : ')}`;$('#revPlay').disabled=R.k===R.n&&!ENG.anyLegal(g.st);}
   if(g.live&&net&&net.role==='host'){const b=document.createElement('button');b.className='btn link';b.type='button';b.textContent='Einladungslink kopieren';b.onclick=()=>copyText(inviteLink(),'Link kopiert');$('#meta').appendChild(b);}
   const be=$('#btnEnd');
   if(!endArm){
@@ -1175,6 +1199,84 @@ $('#btnEnd').addEventListener('click',()=>{
 $('#btnNew').addEventListener('click',()=>{showSetup=true;updateUI();renderSetup();});
 $('#btnBack').addEventListener('click',()=>{showSetup=false;updateUI();});
 $('#btnStart').addEventListener('click',()=>{audioUnlock();startFromSetup();});
+
+/* ===================== Partie kopieren und nachspielen ===================== */
+const cellName=(i,W)=>`${i%W+1}-${(i/W|0)+1}`;
+function moversOf(first,n,acts){const m=[];let t=first;for(let k=0;k<acts.length;k++){m.push(t);t=(t+1)%n;}return m;}
+function encodeGame(g){
+  const acts=g.review?g.review.all:g.actions;
+  const ps=g.players.map(p=>p.color+(p.kind==='cpu'?p.level:'')).join('_');
+  const mv=acts.map(a=>a<0?'zz':a.toString(36).padStart(2,'0')).join('');
+  return['1',g.mode==='cpu'?'c':'m',g.W,g.H,g.first,ps,mv].join('.');
+}
+function decodeGame(str){
+  const f=String(str).split('.');if(f.length!==7||f[0]!=='1')return null;
+  const W=+f[2],H=+f[3],first=+f[4];if(!(W>=5&&W<=48&&H>=5&&H<=48&&W*H<1295))return null;
+  const cpu=f[1]==='c';const used=new Set();
+  const players=f[5].split('_').map(t=>{const m=t.match(/^([a-z]+)([1-4]?)$/);if(!m||!COLORS[m[1]]||used.has(m[1]))return null;used.add(m[1]);
+    return m[2]?{name:m[2]==='4'?'Boss':'Computer',color:m[1],kind:'cpu',level:+m[2]}:{name:COLORS[m[1]].label,color:m[1],kind:'human'};});
+  if(players.length<2||players.length>4||players.some(p=>!p))return null;
+  if(cpu&&!(players.length===2&&players[0].kind==='human'&&players[1].kind==='cpu'))return null;
+  if(!(first>=0&&first<players.length))return null;
+  if(f[6].length%2||f[6].length>2*W*H*2)return null;
+  const all=[];for(let k=0;k<f[6].length;k+=2){const c=f[6].slice(k,k+2);if(c==='zz'){all.push(-1);continue;}const v=parseInt(c,36);if(!/^[0-9a-z]{2}$/.test(c)||!(v>=0&&v<W*H))return null;all.push(v);}
+  return{mode:cpu?'cpu':'local',W,H,first,players,all};
+}
+function gameText(g){
+  const acts=g.review?g.review.all:g.actions,n=g.players.length,mv=moversOf(g.first,n,acts);
+  const lab=i=>COLORS[g.players[i].color].label+(g.mode==='cpu'?` (${playerLabel(i)})`:'');
+  const head=g.mode==='cpu'?`Computer · ${LEVELS[g.players[1].level].name}`:g.live?`Live · ${n} Spieler`:`Mehrspieler · ${n} Spieler`;
+  const d=new Date(),date=`${String(d.getDate()).padStart(2,'0')}.${String(d.getMonth()+1).padStart(2,'0')}.${d.getFullYear()}`;
+  const st=g.review?replayState(g,acts):g.st;
+  const done=!ENG.anyLegal(st)||(!g.review&&g.over);const sc=st.score;
+  const lines=[`Punkte einkreisen – Partie vom ${date}`,`${head} · Feld ${g.W} × ${g.H}`,
+    `Spieler: ${g.players.map((p,i)=>lab(i)).join(', ')} · Beginn: ${COLORS[g.players[g.first].color].label}`,
+    `Stand: ${Array.from(sc).join(' : ')} gefangene Punkte (${done?'beendet':'nach '+acts.length+' Zügen'})`,
+    `Züge (Spalte-Zeile, oben links = 1-1):`];
+  let row=[];acts.forEach((a,k)=>{row.push(`${k+1}. ${COLORS[g.players[mv[k]].color].label} ${a<0?'aus':cellName(a,g.W)}`);if(row.length===8){lines.push(row.join('  '));row=[];}});
+  if(row.length)lines.push(row.join('  '));
+  lines.push(`Nachspielen: ${location.href.split('#')[0]}#partie-${encodeGame(g)}`);
+  return lines.join('\n');
+}
+function replayState(g,acts){const st=ENG.create(g.W,g.H,g.players.length);let t=g.first;for(const a of acts){if(a>=0&&ENG.legal(st,a))ENG.place(st,a,t,()=>{});t=(t+1)%g.players.length;}return st;}
+function copyGame(){if(game)copyText(gameText(game),'Partie kopiert');}
+$('#btnCopy').addEventListener('click',copyGame);
+$('#resCopy').addEventListener('click',copyGame);
+function openReview(d,k){
+  leaveNet(true);
+  newGame({players:d.players,W:d.W,H:d.H,first:d.first,mode:d.mode,sizeKey:Object.keys(SIZES).find(k=>(SIZES[k].w===d.W&&SIZES[k].h===d.H)||(SIZES[k].h===d.W&&SIZES[k].w===d.H))||''});
+  const g=game;g.review={all:d.all,n:d.all.length,k:0,movers:moversOf(d.first,d.players.length,d.all),d};
+  reviewTo(k==null?d.all.length:k);
+}
+function reviewTo(k,animate){
+  const g=game;if(!g||!g.review)return;const R=g.review;k=Math.max(0,Math.min(R.n,k|0));
+  if(animate&&k===R.k+1){const a=R.all[R.k];R.k=k;
+    if(a>=0&&ENG.legal(g.st,a)){const regs=ENG.place(g.st,a,g.turn,(reg,s)=>{reg.geo=geom(s,reg);reg.t0=now();});g.regions.push(...regs);g.last=a;g.lastT=now();sound(regs.length?'cap':'pop');}
+    g.actions.push(a);g.turn=(g.turn+1)%g.players.length;g.over=!ENG.anyLegal(g.st);
+  }else{
+    const keep=g.review;newGame({players:g.players,W:g.W,H:g.H,first:g.first,mode:g.mode,sizeKey:g.sizeKey});game.review=keep;
+    for(let j=0;j<k;j++){const a=keep.all[j];if(a>=0&&!ENG.legal(game.st,a)){keep.n=j;keep.all=keep.all.slice(0,j);break;}doAction(a,{instant:true});}
+    keep.k=Math.min(k,keep.n);
+  }
+  updateUI();requestDraw();
+}
+$('#revPrev').addEventListener('click',()=>game&&game.review&&reviewTo(game.review.k-1));
+$('#revNext').addEventListener('click',()=>game&&game.review&&reviewTo(game.review.k+1,true));
+let revRaf=0;$('#revRange').addEventListener('input',e=>{const v=+e.target.value;cancelAnimationFrame(revRaf);revRaf=requestAnimationFrame(()=>reviewTo(v));});
+$('#revPlay').addEventListener('click',()=>{
+  const g=game;if(!g||!g.review)return;
+  g.review=null;g.over=!ENG.anyLegal(g.st);
+  try{history.replaceState(null,'',location.pathname+location.search);}catch(e){}
+  updateUI();requestDraw();save();
+  if(g.over)showResult();else{announce(`Weiter ab Zug ${g.actions.length}. ${playerLabel(g.turn)} ist am Zug.`);afterTurn();}
+});
+function hashReview(){
+  const m=location.hash.match(/^#partie-(.+)$/);if(!m)return false;
+  const d=decodeGame(decodeURIComponent(m[1]));
+  if(!d){toast('Der Partie-Link ist unvollständig.');return false;}
+  openReview(d);toast('Partie geladen – mit ‹ › nachspielen');return true;
+}
+window.addEventListener('hashchange',()=>{if(/^#partie-/.test(location.hash))hashReview();});
 
 /* ===================== Ergebnis ===================== */
 function showResult(){
@@ -1584,10 +1686,11 @@ if(joinCode){cfg.mode='live';}
 const segView=seg($('#segView'),[{value:'2d',label:'2D'},{value:'3d',label:'3D'}],cfg.view==='3d'?'3d':'2d',v=>setView(v),'Ansicht');
 $('#btnResetView').addEventListener('click',()=>{v3&&v3.reset();});
 renderSetup();
-if(!joinCode&&restore()){/* gespeicherte Partie fortgesetzt */}
+if(!joinCode&&hashReview()){/* Partie-Link */}
+else if(!joinCode&&restore()){/* gespeicherte Partie fortgesetzt */}
 else{layout();updateUI();}
 if(cfg.view==='3d')setView('3d');
-window.dots={ENG,get game(){return game},act:i=>act(i),geom,get v3(){return v3}};
+window.dots={ENG,get game(){return game},act:i=>act(i),geom,get v3(){return v3},encodeGame,decodeGame,gameText,reviewTo};
 </script>
 </body>
 </html>

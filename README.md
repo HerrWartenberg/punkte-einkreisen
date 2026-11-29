@@ -31,3 +31,8 @@ Eine einzige HTML-Datei ohne Build-Schritt. Der Computer rechnet in einem Web Wo
 ```
 node tests/engine.test.js
 ```
+
+## Partie kopieren und nachspielen
+- „Partie kopieren“ (Seitenleiste und Ergebnisblatt) legt einen Text in die Zwischenablage: Modus, Feld, Spieler, Stand, alle Züge als Spalte-Zeile und einen Link `#partie-…`.
+- Der Link öffnet die Partie zum Nachspielen: mit ‹ › oder dem Regler Zug für Zug, „Ab hier weiterspielen“ setzt die Partie ab der gewählten Stelle fort (gegen den Computer mit derselben Stufe).
+- Format: `1.<c|m>.<B>.<H>.<Beginner>.<farbe[stufe]>_….<Züge>`, jeder Zug 2 Zeichen Basis 36 (Index y·B+x), `zz` = ausgesetzt. Namen stehen nicht im Link.
